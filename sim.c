@@ -423,8 +423,32 @@ void write_csv(
                 stats.crane_late);
     }
 }
+
+void run_edge_case_tests() {
+    Node nodes[NUM_NODES] = {0};
+    Stats stats = {0};
+
+    initialize_nodes(nodes);
+
+    // Test 1 Empty queues
+    resolve_aloha_slot(nodes, 0, -1, 0, &stats);
+
+    printf("\nEdge Case Tests: \n");
+    printf("Empty queue test: %s\n", stats.idle_slots == 1 ? "PASS" : "FAIL");
+
+    // Test 2 Delivery in the creation slot
+    enqueue(&nodes[0], 0);
+
+    deliver_packet(&nodes[0], 0, &stats);
+
+    int passed = stats.delivered == 1 && stats.total_delay_ms == 1 && nodes[0].count == 0; 
+
+    printf("Same-slot delivery test: %s\n", passed ? "PASS" : "FAIL");
+}
+
 int main(void) {
     run_deterministic_test();
+    run_edge_case_tests();
 
     FILE *file = fopen("results/results.csv", "w");
 
