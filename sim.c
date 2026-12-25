@@ -176,6 +176,41 @@ Stats run_aloha(unsigned char arrivals[TOTAL_SLOTS][NUM_NODES])
     return stats;
 }
 
+//Running tdma protocol
+Stats run_tdma(unsigned char arrivals[TOTAL_SLOTS][NUM_NODES]) 
+{
+    Node nodes[NUM_NODES] = {0};
+    Stats stats = {0};
+
+    initialize_nodes(nodes);
+
+    const int schedule[FRAME_SIZE] = {
+        10, 11, 0, 1, 2, 3, 4,
+        10, 11, 5, 6, 7, 8, 9
+    };
+
+    for (int slot = 0; slot < TOTAL_SLOTS; slot++) {
+
+        process_arrivals(nodes, arrivals, slot, &stats);
+
+        int sender = schedule[slot % FRAME_SIZE];
+
+        if (nodes[sender].count > 0) {
+            deliver_packet(&nodes[sender], slot, &stats);
+        }
+        else {
+            stats.idle_slots++;
+        }
+    }
+
+    for (int i = 0; i < NUM_NODES; i++) {
+        stats.pending += nodes[i].count;
+    }
+
+    return stats;
+}
+
+
 // Checking if results contradict
 void check_invariants(Stats stats, int total_slots) {
     int packet_check = (stats.generated == stats.delivered + stats.dropped + stats.pending);
@@ -203,5 +238,19 @@ int main(void) {
     printf("Idle: %d\n", aloha_stats.idle_slots);
 
     check_invariants(aloha_stats, TOTAL_SLOTS);
+
+    Stats tdma_stats = run_tdma(arrivals);
+
+    printf("\n--- TDMA ---\n");
+    
+    printf("Generated: %d\n", tdma_stats.generated);
+    printf("Delivered: %d\n", tdma_stats.delivered);
+    printf("Dropped: %d\n", tdma_stats.dropped);
+    printf("Pending: %d\n", tdma_stats.pending);
+    printf("Collisions: %d\n", tdma_stats.collision_slots);
+    printf("Idle: %d\n", tdma_stats.idle_slots);
+    
+    check_invariants(tdma_stats, TOTAL_SLOTS);
     return 0;
+
 }
