@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include "config.h"
 
@@ -21,6 +20,7 @@ typedef struct {
     int generated;
     int delivered;
     int dropped;
+    int pending;
 
     int collision_slots;
     int idle_slots;
@@ -65,34 +65,143 @@ Packet dequeue(Node *node) {
     return packet;
 }
 
-int main(void) {
-    Node nodes[NUM_NODES] = {0};
+//Checking if event happens with given probability
+int event_occurs(double probability) {
+    double random_value =
+        (double)rand() / ((double)RAND_MAX + 1.0);
 
-    initialize_nodes(nodes);
+    return random_value < probability;
+}
 
-    enqueue(&nodes[0], 2);
-    enqueue(&nodes[0], 5);
-    enqueue(&nodes[0], 8);
+//creating simulation arrival values for common use in aloha and tdma
+void generate_arrivals(
+    unsigned char arrivals[TOTAL_SLOTS][NUM_NODES],
+    double agv_probability
+) 
+{
+    srand(ARRIVAL_SEED);
 
-    printf("Initial count: %d\n", nodes[0].count);
+    for (int slot = 0; slot < TOTAL_SLOTS; slot++) {
 
-    Packet packet = dequeue(&nodes[0]);
+        for (int i = 0; i < NUM_NODES; i++) {
+            double probability = (i >= NUM_AGV) ? CRANE_ARRIVAL_PROB : agv_probability;
+            arrivals[slot][i] = event_occurs(probability);
 
-    printf("Removed packet: %d\n", packet.created_slot);
-    printf("Remaining count: %d\n", nodes[0].count);
-
-    printf("First packet: %d\n",
-           nodes[0].queue[0].created_slot);
-
-    initialize_nodes(nodes);
-
-    for (int i = 0; i < QUEUE_CAPACITY + 1; i++) {
-        int result = enqueue(&nodes[0], i);
-           
-        printf("Packet %d: %s, Count: %d\n",
-            i,
-            result ? "Inserted" : "Rejected",
-            nodes[0].count);
         }
+    }
+}
+
+// Assigning packets to nodes queue
+void process_arrivals(
+    Node nodes[],
+    unsigned char arrivals[TOTAL_SLOTS][NUM_NODES],
+    int slot,
+    Stats *stats
+) 
+{
+    for (int i = 0; i < NUM_NODES; i++) {
+
+        if (arrivals[slot][i]) {
+            stats->generated++;
+
+            if (!enqueue(&nodes[i], slot)) {
+                stats->dropped++;
+            }
+        }
+    }
+}
+
+//delivering packet and updating stats
+void deliver_packet(Node *node, int slot, Stats *stats) {
+    Packet packet = dequeue(node);
+
+    int delay_ms = (slot + 1 - packet.created_slot)
+                   * SLOT_DURATION_MS;
+
+    stats->delivered++;
+    stats->total_delay_ms += delay_ms;
+
+    if (node->is_crane) {
+        stats->crane_delivered++;
+
+        if (delay_ms > stats->max_crane_delay_ms) {
+            stats->max_crane_delay_ms = delay_ms;
+        }
+
+        if (delay_ms > CRANE_DEADLINE_MS) {
+            stats->crane_late++;
+        }
+    }
+}
+
+//Runing ALOHA protocol
+Stats run_aloha(unsigned char arrivals[TOTAL_SLOTS][NUM_NODES]) 
+{
+    Node nodes[NUM_NODES] = {0};
+    Stats stats = {0};
+
+    initialize_nodes(nodes);
+
+    srand(ALOHA_SEED);
+
+    for (int slot = 0; slot < TOTAL_SLOTS; slot++) {
+
+        process_arrivals(nodes, arrivals, slot, &stats);
+
+        int attempts = 0;
+        int sender = -1;
+
+        for (int i = 0; i < NUM_NODES; i++) {
+            if (nodes[i].count > 0 && event_occurs(ALOHA_ATTEMPT_PROB)) {
+                attempts++;
+                sender = i;
+            }
+        }
+
+        if (attempts == 0) {
+            stats.idle_slots++;
+        }
+        else if (attempts == 1) {
+            deliver_packet(&nodes[sender], slot, &stats);
+        }
+        else {
+            stats.collision_slots++;
+        }
+    }
+
+    for (int i = 0; i < NUM_NODES; i++) {
+        stats.pending += nodes[i].count;
+    }
+    
+    return stats;
+}
+
+// Checking if results contradict
+void check_invariants(Stats stats, int total_slots) {
+    int packet_check = (stats.generated == stats.delivered + stats.dropped + stats.pending);
+
+    int slot_check = (total_slots == stats.delivered + stats.collision_slots + stats.idle_slots);
+
+    printf("Packet invariant: %s\n", packet_check ? "PASS" : "FAIL");
+
+    printf("Slot invariant: %s\n", slot_check ? "PASS" : "FAIL");
+}
+
+
+int main(void) {
+    unsigned char arrivals[TOTAL_SLOTS][NUM_NODES];
+
+    generate_arrivals(arrivals, AGV_MEDIUM_PROB);
+
+    Stats aloha_stats = run_aloha(arrivals);
+
+    printf("Generated: %d\n", aloha_stats.generated);
+    printf("Delivered: %d\n", aloha_stats.delivered);
+    printf("Dropped: %d\n", aloha_stats.dropped);
+    printf("Pending: %d\n", aloha_stats.pending);
+    printf("Collisions: %d\n", aloha_stats.collision_slots);
+    printf("Idle: %d\n", aloha_stats.idle_slots);
+
+    check_invariants(aloha_stats, TOTAL_SLOTS);
     return 0;
 }

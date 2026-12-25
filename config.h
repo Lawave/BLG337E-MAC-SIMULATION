@@ -27,4 +27,8 @@
 // Deadline
 #define CRANE_DEADLINE_MS 15
 
+// Setting srand seeds
+#define ARRIVAL_SEED 150240082u
+#define ALOHA_SEED (ARRIVAL_SEED + 1u)
+
 #endif
